@@ -12,12 +12,17 @@
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand"><img src="./assets/icon.svg" alt=""><div><strong id="brandName">رَصْد</strong><small>تقارير عيوب الجودة</small></div></div>
-    <button class="icon-btn" id="menuBtn" aria-label="القائمة" aria-expanded="false">⋮</button>
+    <div class="brand"><img src="./assets/icon.svg" alt=""><div><strong id="brandName">RASD QC</strong><small id="brandSubtitle">تقارير عيوب الجودة</small></div></div>
+    <div class="header-tools">
+      <label class="header-control" title="لغة التطبيق"><span>🌐</span><select id="topLanguage" aria-label="لغة التطبيق"><option value="ar">عربي</option><option value="en">EN</option></select></label>
+      <button class="icon-btn theme-btn" id="themeBtn" aria-label="تغيير المظهر" title="داكن / فاتح">☾</button>
+      <button class="icon-btn" id="menuBtn" aria-label="القائمة" aria-expanded="false">⋮</button>
+    </div>
     <div class="top-menu hidden" id="topMenu">
       <button data-menu-go="home">⌂ <span>الرئيسية</span></button>
       <button data-menu-go="packing">▣ <span>عيوب التعبئة</span></button>
       <button data-menu-go="warehouse">▤ <span>عيوب المخزن</span></button>
+      <button data-menu-go="library">▧ <span>إدارة مكتبة العيوب</span></button>
       <button data-menu-go="archive">◷ <span>أرشيف التقارير</span></button>
       <button data-menu-go="more">⚙ <span>المزيد والإعدادات</span></button>
     </div>
