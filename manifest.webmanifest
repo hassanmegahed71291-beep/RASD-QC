@@ -1,17 +1,17 @@
 {
-  "name": "رصد - تقارير عيوب الجودة",
-  "short_name": "رصد",
+  "name": "RASD QC - Defect Reports",
+  "short_name": "RASD QC",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f3f6f9",
   "theme_color": "#14263d",
-  "lang": "ar",
-  "dir": "rtl",
+  "lang": "en",
+  "dir": "auto",
   "icons": [
     {
-      "src": "./assets/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./assets/rasd-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
