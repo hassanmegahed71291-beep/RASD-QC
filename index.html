@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14263d">
+<title>رَصْد | تقارير العيوب</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><img src="./assets/icon.svg" alt=""><div><strong id="brandName">رَصْد</strong><small>تقارير عيوب الجودة</small></div></div>
+    <button class="icon-btn" id="menuBtn" aria-label="القائمة" aria-expanded="false">⋮</button>
+    <div class="top-menu hidden" id="topMenu">
+      <button data-menu-go="home">⌂ <span>الرئيسية</span></button>
+      <button data-menu-go="packing">▣ <span>عيوب التعبئة</span></button>
+      <button data-menu-go="warehouse">▤ <span>عيوب المخزن</span></button>
+      <button data-menu-go="archive">◷ <span>أرشيف التقارير</span></button>
+      <button data-menu-go="more">⚙ <span>المزيد والإعدادات</span></button>
+    </div>
+  </header>
+  <main id="view"></main>
+
+</div>
+<div id="modalRoot"></div>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
