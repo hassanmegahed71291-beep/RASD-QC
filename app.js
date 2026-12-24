@@ -32,12 +32,27 @@ const DEFAULT_DEFECTS={packing:[
  ['نظافة الممرات','Aisle cleanliness'],
  ['تكدس الاستاند','Overcrowded stand']
 ]};
-// Runs once per device: replaces the old library with the current list
+// Each step runs once per device
+const DEPT={packing:['التعبئة','Packing'],warehouse:['المخزن','Warehouse']};
+const L=(ar,en)=>state.settings.lang==='en'?en:ar;
+const secName=g=>g==='jacket'?L('جاكيت','Jacket'):g==='trousers'?L('بنطلون','Trousers'):'';
+const deptLabel=d=>L(d.deptAr,d.deptEn)||L(d.deptEn,d.deptAr)||'';
 function seedDefects(){
- if(state.settings.defectsVersion===DEFECTS_VERSION)return;
- for(const type of ['packing','warehouse'])state.library[type]=DEFAULT_DEFECTS[type].map(([nameAr,nameEn],i)=>({id:'v2-'+type+'-'+i,name:nameAr,nameAr,nameEn}));
- state.settings.defectsVersion=DEFECTS_VERSION;
+ let v=state.settings.defectsVersion;if(v===3)return;
+ if(v!==2)for(const type of ['packing','warehouse'])state.library[type]=DEFAULT_DEFECTS[type].map(([nameAr,nameEn],i)=>({id:'v2-'+type+'-'+i,name:nameAr,nameAr,nameEn}));
+ for(const type of ['packing','warehouse'])state.library[type]=state.library[type].map(x=>({deptAr:DEPT[type][0],deptEn:DEPT[type][1],...x}));
+ const p=state.library.packing;
+ state.library.packing=['jacket','trousers'].flatMap(g=>p.filter(x=>x.group!==(g==='jacket'?'trousers':'jacket')).map(x=>({...x,id:x.id+'-'+g,group:g})));
+ state.settings.defectsVersion=3;
 }
+const isSplit=r=>r.type==='packing'&&(r.jacketQty!==undefined||r.trousersQty!==undefined);
+function stats(r){const n=g=>r.defects.filter(d=>!g||d.group===g).reduce((a,d)=>a+(Number(d.qty)||0),0),pct=(a,b)=>b>0?(a*100/b).toFixed(1)+'%':'—';
+ const j=Number(r.jacketQty)||0,t=Number(r.trousersQty)||0,total=isSplit(r)?j+t:Number(r.quantity)||0;
+ return {total,count:n(),rate:pct(n(),total),j,t,jn:n('jacket'),tn:n('trousers'),jr:pct(n('jacket'),j),tr:pct(n('trousers'),t)}}
+function liveStats(){const box=$('#liveStats');if(!box)return;
+ const lib=state.library[draft.type],s=stats({...draft,defects:draft.defects.map(d=>({...d,group:lib.find(x=>x.id===d.defectId)?.group}))});
+ const cell=(v,t)=>`<div class="stat"><b>${v}</b><span>${t}</span></div>`;
+ box.innerHTML=cell(s.count,L('عدد العيوب','Defect count'))+cell(s.rate,L('النسبة المئوية','Defect rate'))+(draft.type==='packing'?cell(s.jr,L('نسبة الجاكيت','Jacket rate'))+cell(s.tr,L('نسبة البنطلون','Trousers rate')):'')}
 async function save(){try{if(db)await new Promise((res,rej)=>{let t=db.transaction('state','readwrite');t.objectStore('state').put(state,STORE);t.oncomplete=res;t.onerror=()=>rej(t.error)});else localStorage.setItem(STORE,JSON.stringify(state))}catch(e){alert('مساحة التخزين غير كافية. صدّر نسخة احتياطية واحذف الصور الكبيرة غير الضرورية.');throw e}}
 function setPage(p){page=p;render();window.scrollTo(0,0)}
 function imgLogo(){return state.settings.logo||'./assets/rasd-icon.png'}
@@ -67,13 +82,14 @@ function inspectionPage(type){if(!draft||draft.type!==type)draft={id:uid(),type,
  <div class="field"><label>اسم المفتش</label><input id="inspector" value="${esc(draft.inspector)}" placeholder="اكتب اسم المفتش"></div>
  <div class="field"><label>التاريخ</label><input id="date" type="date" value="${esc(draft.date)}"></div></div>
  <div class="field"><label>مشرف القسم</label><input id="supervisor" value="${esc(draft.supervisor||'')}" placeholder="اكتب اسم مشرف القسم"></div>
- <div class="field"><label>الكمية</label><input id="quantity" type="number" min="0" inputmode="numeric" value="${esc(draft.quantity)}" placeholder="إجمالي الكمية"></div></div>
+ ${type==='packing'?`<div class="grid2">${[['jacketQty',L('كمية فحص الجاكيت','Jackets checked')],['trousersQty',L('كمية فحص البنطلون','Trousers checked')]].map(([k,t])=>`<div class="field"><label>${t}</label><input id="${k}" type="number" min="0" inputmode="numeric" value="${esc(draft[k]||'')}"></div>`).join('')}</div>`:`<div class="field"><label>الكمية</label><input id="quantity" type="number" min="0" inputmode="numeric" value="${esc(draft.quantity)}" placeholder="إجمالي الكمية"></div>`}</div>
  <div class="card"><div class="section-title"><span>تفاصيل العيوب</span><span class="badge-count">${draft.defects.length} عيب</span></div>
  ${draft.defects.length?draft.defects.map((d,i)=>defectEditor(d,i,lib)).join(''):`<div class="empty"><strong>لا توجد عيوب مسجلة</strong>اضغط إضافة عيب لبدء التسجيل.</div>`}
  <button class="btn secondary full" id="addDefect">＋ إضافة عيب</button></div>
+ <div class="card"><div class="stat-grid" id="liveStats"></div></div>
  <div class="card"><div class="field"><label>ملاحظات المفتش (اختياري)</label><textarea id="notes" rows="2" placeholder="أي ملاحظات إضافية...">${esc(draft.notes)}</textarea></div>
  <button class="btn full" id="saveReport">حفظ التقرير</button></div></div>`}
-function defectEditor(d,i,lib){let opts=lib.map(x=>`<option value="${esc(x.id)}" ${d.defectId===x.id?'selected':''}>${esc(defectLabel(x))}</option>`).join('');return `<div class="defect-row" data-defect="${d.id}"><div class="defect-top"><b>العيب ${i+1}</b><button class="btn danger small" data-remove-defect="${d.id}">حذف</button></div>
+function defectEditor(d,i,lib){const opt=x=>`<option value="${esc(x.id)}" ${d.defectId===x.id?'selected':''}>${esc((x.group?secName(x.group)+' - ':'')+defectLabel(x))}</option>`;let opts=['jacket','trousers'].map(g=>{const a=lib.filter(x=>x.group===g);return a.length?`<optgroup label="${secName(g)}">${a.map(opt).join('')}</optgroup>`:''}).join('')+lib.filter(x=>!x.group).map(opt).join('');return `<div class="defect-row" data-defect="${d.id}"><div class="defect-top"><b>العيب ${i+1}</b><button class="btn danger small" data-remove-defect="${d.id}">حذف</button></div>
  <div class="field"><label>اسم العيب</label><select data-defect-select="${d.id}"><option value="">اختر العيب من المكتبة</option>${opts}</select></div>
  <div class="field"><label>كمية العيب</label><input type="number" min="1" inputmode="numeric" data-defect-qty="${d.id}" value="${esc(d.qty)}" placeholder="عدد القطع"></div>
  <div class="photo-actions"><button class="btn outline small" data-camera="${d.id}">📷 تصوير بالكاميرا</button><button class="btn outline small" data-gallery="${d.id}">▧ اختيار صور</button></div>
@@ -86,8 +102,8 @@ function reportRow(r){let photos=r.defects.reduce((n,d)=>n+(d.photos||[]).length
 function libraryPage(){const en=state.settings.lang==='en';return `<div class="container"><div class="page-head"><div><h1>${en?'Defect Library Management':'إدارة مكتبة العيوب'}</h1><p>${en?'Enter each defect in Arabic and English. The app displays the selected language.':'أدخل اسم كل عيب بالعربية والإنجليزية، وسيظهر حسب لغة التطبيق المختارة.'}</p></div></div>
  <div class="card"><div class="section-title"><span>${en?'Warehouse Defects':'عيوب المخزن'}</span><button class="btn small" data-add-lib="warehouse">＋ ${en?'Add Defect':'إضافة عيب'}</button></div>${libraryRows('warehouse')}</div>
  <div class="card"><div class="section-title"><span>${en?'Packing Defects':'عيوب التعبئة'}</span><button class="btn small" data-add-lib="packing">＋ ${en?'Add Defect':'إضافة عيب'}</button></div>${libraryRows('packing')}</div></div>`}
-function libraryRows(type){let arr=state.library[type]||[],en=state.settings.lang==='en';if(!arr.length)return `<div class="empty">${en?'No defects have been added yet.':'لا توجد عيوب مضافة حتى الآن.'}</div>`;if(type!=='packing')return arr.map(d=>libraryRow(type,d)).join('');const groups=[['jacket',en?'Jacket Packing':'تعبئة الجاكيت'],['trousers',en?'Trousers Packing':'تعبئة البنطلون'],['shared',en?'Shared Carton & Packing':'عيوب مشتركة للكرتونة والتعبئة']];return groups.map(([key,label])=>{let items=arr.filter(d=>d.group===key);return items.length?`<div class="library-group"><h3>${label}</h3>${items.map(d=>libraryRow(type,d)).join('')}</div>`:''}).join('')+arr.filter(d=>!d.group).map(d=>libraryRow(type,d)).join('')}
-function libraryRow(type,d){const en=state.settings.lang==='en';return `<div class="list-item"><div class="grow"><b>${esc(defectLabel(d))}</b></div><div class="tools"><button class="btn outline small" data-edit-lib="${type}:${d.id}">${en?'Edit':'تعديل'}</button><button class="btn danger small" data-del-lib="${type}:${d.id}">${en?'Delete':'مسح العيب'}</button></div></div>`}
+function libraryRows(type){const arr=state.library[type]||[];if(!arr.length)return `<div class="empty">${L('لا توجد عيوب مضافة حتى الآن.','No defects have been added yet.')}</div>`;return ['jacket','trousers'].map(g=>{const a=arr.filter(d=>d.group===g);return a.length?`<div class="library-group"><h3>${secName(g)}</h3>${a.map(d=>libraryRow(type,d)).join('')}</div>`:''}).join('')+arr.filter(d=>!d.group).map(d=>libraryRow(type,d)).join('')}
+function libraryRow(type,d){const en=state.settings.lang==='en';return `<div class="list-item"><div class="grow"><b>${esc(defectLabel(d))}</b><small>${esc(deptLabel(d))}</small></div><div class="tools"><button class="btn outline small" data-edit-lib="${type}:${d.id}">${en?'Edit':'تعديل'}</button><button class="btn danger small" data-del-lib="${type}:${d.id}">${en?'Delete':'مسح العيب'}</button></div></div>`}
 function morePage(){return `<div class="container"><div class="page-head"><div><h1>المزيد والإعدادات</h1><p>إعدادات هذا الجهاز فقط</p></div></div>
  <div class="card"><div class="section-title">إعدادات التقرير</div><div class="field"><label>اسم التطبيق</label><input id="appName" value="${esc(state.settings.appName)}"></div>
  <div class="field"><label>اسم المصنع</label><input id="factoryName" value="${esc(state.settings.factoryName)}" placeholder="اسم المصنع الذي يظهر في التقرير"></div>
@@ -102,9 +118,9 @@ function bind(){
  $$('[data-page]').forEach(b=>b.onclick=()=>setPage(b.dataset.page));
 
  if(page==='warehouse'||page==='packing'){
-  $('#inspector').oninput=e=>draft.inspector=e.target.value;$('#supervisor').oninput=e=>draft.supervisor=e.target.value;$('#date').onchange=e=>draft.date=e.target.value;$('#quantity').oninput=e=>draft.quantity=e.target.value;$('#notes').oninput=e=>draft.notes=e.target.value;
-  $$('[data-defect-select]').forEach(el=>el.onchange=e=>{let d=draft.defects.find(x=>x.id===el.dataset.defectSelect);d.defectId=e.target.value});
-  $$('[data-defect-qty]').forEach(el=>el.oninput=e=>{let d=draft.defects.find(x=>x.id===el.dataset.defectQty);d.qty=e.target.value});
+  $('#inspector').oninput=e=>draft.inspector=e.target.value;$('#supervisor').oninput=e=>draft.supervisor=e.target.value;$('#date').onchange=e=>draft.date=e.target.value;$$('#quantity,#jacketQty,#trousersQty').forEach(el=>el.oninput=()=>{draft[el.id]=el.value;liveStats()});liveStats();$('#notes').oninput=e=>draft.notes=e.target.value;
+  $$('[data-defect-select]').forEach(el=>el.onchange=e=>{let d=draft.defects.find(x=>x.id===el.dataset.defectSelect);d.defectId=e.target.value;liveStats()});
+  $$('[data-defect-qty]').forEach(el=>el.oninput=e=>{let d=draft.defects.find(x=>x.id===el.dataset.defectQty);d.qty=e.target.value;liveStats()});
   $$('[data-remove-defect]').forEach(b=>b.onclick=()=>{draft.defects=draft.defects.filter(d=>d.id!==b.dataset.removeDefect);render()});
   $$('[data-camera]').forEach(b=>b.onclick=()=>photoPicker(b.dataset.camera,true));
   $$('[data-gallery]').forEach(b=>b.onclick=()=>photoPicker(b.dataset.gallery,false));
@@ -125,17 +141,26 @@ function bind(){
 }
 function photoPicker(id,camera){let inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.multiple=!camera;if(camera)inp.setAttribute('capture','environment');inp.onchange=async()=>{let d=draft.defects.find(x=>x.id===id);for(let f of [...inp.files]){let data=await compressImage(f);d.photos.push(data)}render()};inp.click()}
 function compressImage(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onerror=reject;r.onload=()=>{let im=new Image();im.onload=()=>{let max=1800,scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.82))};im.onerror=reject;im.src=r.result};r.readAsDataURL(file)})}
-async function saveReport(){if(!draft.inspector.trim()){alert('اكتب اسم المفتش.');return}if(!draft.quantity||Number(draft.quantity)<=0){alert('اكتب الكمية.');return}if(!draft.defects.length){if(!confirm('لم تسجل أي عيوب. هل تريد حفظ التقرير بدون عيوب؟'))return}
+async function saveReport(){if(!draft.inspector.trim()){alert('اكتب اسم المفتش.');return}if(draft.type==='packing'){draft.quantity=String((Number(draft.jacketQty)||0)+(Number(draft.trousersQty)||0));draft.jacketQty=draft.jacketQty||'';draft.trousersQty=draft.trousersQty||''}
+ if(!draft.quantity||Number(draft.quantity)<=0){alert('اكتب الكمية.');return}
+ for(const g of ['jacket','trousers'])if(draft.type==='packing'&&!(Number(draft[g+'Qty'])>0)&&draft.defects.some(d=>state.library.packing.find(x=>x.id===d.defectId)?.group===g)){alert(g==='jacket'?'اكتب كمية فحص الجاكيت.':'اكتب كمية فحص البنطلون.');return}if(!draft.defects.length){if(!confirm('لم تسجل أي عيوب. هل تريد حفظ التقرير بدون عيوب؟'))return}
  for(let d of draft.defects){if(!d.defectId){alert('اختر اسم العيب لكل سطر.');return}if(!d.qty||Number(d.qty)<=0){alert('اكتب كمية كل عيب.');return}}
- let rec={...draft,createdAt:Date.now(),defects:draft.defects.map(d=>{let lib=(state.library[draft.type]||[]).find(x=>x.id===d.defectId);return {...d,nameAr:lib?.nameAr||lib?.name||'',nameEn:lib?.nameEn||lib?.name||'',photos:[...d.photos]}})};state.reports.push(rec);await save();draft=null;alert('تم حفظ التقرير على هذا الجهاز.');setPage('archive')}
-function editLibrary(type,id){let old=id?state.library[type].find(x=>x.id===id):null;modal(`<h2>${old?'تعديل العيب':'إضافة عيب جديد'}</h2><div class="field"><label>اسم العيب بالعربي</label><input id="libNameAr" value="${esc(old?.nameAr||old?.name||'')}" placeholder="مثال: بقعة على القماش"></div><div class="field"><label>اسم العيب بالإنجليزي</label><input id="libNameEn" dir="ltr" value="${esc(old?.nameEn||old?.name||'')}" placeholder="Example: Fabric stain"></div><div class="modal-actions"><button class="btn outline" id="cancelModal">إلغاء</button><button class="btn" id="saveLib">حفظ العيب</button></div>`);$('#cancelModal').onclick=closeModal;$('#saveLib').onclick=async()=>{let nameAr=$('#libNameAr').value.trim(),nameEn=$('#libNameEn').value.trim();if(!nameAr||!nameEn){alert('اكتب اسم العيب بالعربي والإنجليزي.');return}if(old){old.nameAr=nameAr;old.nameEn=nameEn;old.name=nameAr}else state.library[type].push({id:uid(),name:nameAr,nameAr,nameEn});await save();closeModal();render()}}
+ let rec={...draft,createdAt:Date.now(),defects:draft.defects.map(d=>{let lib=(state.library[draft.type]||[]).find(x=>x.id===d.defectId);return {...d,nameAr:lib?.nameAr||lib?.name||'',nameEn:lib?.nameEn||lib?.name||'',group:lib?.group||'',deptAr:lib?.deptAr||'',deptEn:lib?.deptEn||'',photos:[...d.photos]}})};state.reports.push(rec);await save();draft=null;alert('تم حفظ التقرير على هذا الجهاز.');setPage('archive')}
+function editLibrary(type,id){const old=id?state.library[type].find(x=>x.id===id):null;
+ const field=(k,label,val,ltr)=>`<div class="field"><label>${label}</label><input id="${k}" ${ltr?'dir="ltr"':''} value="${esc(val||'')}"></div>`;
+ const sec=type==='packing'?`<div class="field"><label>${L('جاكيت أو بنطلون','Jacket or trousers')}</label><select id="libGroup">${old?'':`<option value="both">${L('الاثنين','Both')}</option>`}${['jacket','trousers'].map(g=>`<option value="${g}" ${old?.group===g?'selected':''}>${secName(g)}</option>`).join('')}</select></div>`:'';
+ modal(`<h2>${old?'تعديل العيب':'إضافة عيب جديد'}</h2>${sec}${field('libNameAr','اسم العيب بالعربي',old?.nameAr||old?.name)}${field('libNameEn','اسم العيب بالإنجليزي',old?.nameEn||old?.name,true)}${field('libDeptAr',L('اسم القسم بالعربي','Department in Arabic'),old?old.deptAr:DEPT[type][0])}${field('libDeptEn',L('اسم القسم بالإنجليزي','Department in English'),old?old.deptEn:DEPT[type][1],true)}<div class="modal-actions"><button class="btn outline" id="cancelModal">إلغاء</button><button class="btn" id="saveLib">حفظ العيب</button></div>`);
+ $('#cancelModal').onclick=closeModal;$('#saveLib').onclick=async()=>{const v=k=>$('#'+k).value.trim(),nameAr=v('libNameAr'),nameEn=v('libNameEn');if(!nameAr||!nameEn){alert('اكتب اسم العيب بالعربي والإنجليزي.');return}
+  const data={name:nameAr,nameAr,nameEn,deptAr:v('libDeptAr'),deptEn:v('libDeptEn')},g=type==='packing'?v('libGroup'):'';
+  if(old)Object.assign(old,data,g?{group:g}:{});else for(const x of g==='both'?['jacket','trousers']:[g])state.library[type].push({id:uid(),...data,...(x?{group:x}:{})});
+  await save();closeModal();render()}}
 function modal(html){$('#modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal">${html}</div></div>`;applyLanguage()}
 function closeModal(){$('#modalRoot').innerHTML=''}
 function filterArchive(){let type=$('#archiveType').value,q=$('#archiveSearch').value.toLowerCase();let rows=state.reports.filter(r=>(type==='all'||r.type===type)&&(`${r.inspector} ${r.supervisor||''} ${r.date} ${pageTitle(r.type)}`.toLowerCase().includes(q))).sort((a,b)=>b.createdAt-a.createdAt);$('#archiveRows').innerHTML=rows.length?rows.map(reportRow).join(''):`<div class="empty">لا توجد تقارير مطابقة.</div>`;$$('[data-open]').forEach(b=>b.onclick=()=>openReport(b.dataset.open));$$('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(b.dataset.pdf));$$('[data-delete-report]').forEach(b=>b.onclick=()=>deleteReport(b.dataset.deleteReport))}
 function downloadPdf(id){const out=makePdf(state.reports.find(r=>r.id===id));if(out)downloadBlob(out.blob,out.filename)}
 function openReport(id){const r=state.reports.find(x=>x.id===id);if(!r)return;
- const defects=r.defects.map((d,i)=>`<div class="defect-row"><div class="defect-top"><b>${i+1}. ${esc(defectLabel(d))}</b><span class="pill">كمية ${esc(d.qty)}</span></div><div class="photo-grid">${(d.photos||[]).map(src=>`<div class="photo-thumb"><img src="${src}"></div>`).join('')}</div></div>`).join('');
- modal(`<h2>${pageTitle(r.type)}</h2><p class="muted">${r.supervisor?`مشرف القسم: ${esc(r.supervisor)}<br>`:''}${esc(r.inspector)} · ${fmtDate(r.date)} · كمية ${esc(r.quantity||'—')}</p>${defects||'<div class="empty">لا توجد عيوب مسجلة</div>'}${r.notes?`<div class="field"><label>ملاحظات المفتش</label><div>${esc(r.notes)}</div></div>`:''}<div class="modal-actions"><button class="btn" id="viewPdf">تنزيل PDF</button><button class="btn secondary" id="viewShare">واتساب</button><button class="btn outline" id="cancelModal">إغلاق</button></div>`);
+ const defects=r.defects.map((d,i)=>`<div class="defect-row"><div class="defect-top"><b>${i+1}. ${d.group?secName(d.group)+' - ':''}${esc(defectLabel(d))}</b><span class="pill">كمية ${esc(d.qty)}</span></div><div class="photo-grid">${(d.photos||[]).map(src=>`<div class="photo-thumb"><img src="${src}"></div>`).join('')}</div></div>`).join('');
+ modal(`<h2>${pageTitle(r.type)}</h2><p class="muted">${r.supervisor?`مشرف القسم: ${esc(r.supervisor)}<br>`:''}${esc(r.inspector)} · ${fmtDate(r.date)} · كمية ${esc(r.quantity||'—')}</p><p><b>${L('عدد العيوب','Defect count')}: ${stats(r).count} · ${L('النسبة','Rate')}: ${stats(r).rate}</b>${isSplit(r)?`<br>${secName('jacket')}: ${stats(r).jn} / ${stats(r).j} (${stats(r).jr})<br>${secName('trousers')}: ${stats(r).tn} / ${stats(r).t} (${stats(r).tr})`:''}</p>${defects||'<div class="empty">لا توجد عيوب مسجلة</div>'}${r.notes?`<div class="field"><label>ملاحظات المفتش</label><div>${esc(r.notes)}</div></div>`:''}<div class="modal-actions"><button class="btn" id="viewPdf">تنزيل PDF</button><button class="btn secondary" id="viewShare">واتساب</button><button class="btn outline" id="cancelModal">إغلاق</button></div>`);
  $('#cancelModal').onclick=closeModal;$('#viewPdf').onclick=()=>downloadPdf(id);$('#viewShare').onclick=()=>sharePdf(id)}
 async function deleteReport(id){if(!confirm('هل تريد حذف التقرير نهائياً من هذا الجهاز؟'))return;state.reports=state.reports.filter(r=>r.id!==id);await save();filterArchive()}
 async function saveSettings(){state.settings.appName=$('#appName').value.trim()||'RASD QC';state.settings.factoryName=$('#factoryName').value.trim();state.settings.inspectorName=$('#settingsInspector').value.trim();await save();render();alert('تم حفظ الإعدادات.')}
@@ -148,44 +173,66 @@ function getDefName(id,type,snapshot){const d=snapshot?.nameAr||snapshot?.nameEn
 function getDefLabel(d,type){if(d.nameAr&&d.nameEn)return d.nameAr+' / '+d.nameEn;let lib=(state.library[type]||[]).find(x=>x.id===d.defectId);return defectLabel(lib||{name:d.name||getDefName(d.defectId,type)})}
 function dataFormat(d){return d.startsWith('data:image/png')?'PNG':'JPEG'}
 const defaultLogo=new Image();defaultLogo.src='./assets/rasd-icon.png';
-function drawLogo(pdf,x,y,size){const src=state.settings.logo||(defaultLogo.complete&&defaultLogo.naturalWidth?defaultLogo:null);if(!src)return;
- try{const p=typeof src==='string'?pdf.getImageProperties(src):{width:src.naturalWidth,height:src.naturalHeight},k=size/Math.max(p.width,p.height),w=p.width*k,h=p.height*k;pdf.addImage(src,typeof src==='string'?dataFormat(src):'PNG',x+(size-w)/2,y+(size-h)/2,w,h,undefined,'FAST')}catch(e){console.warn(e)}}
-// jsPDF's built-in fonts cannot draw Arabic, so Arabic text is drawn on a canvas first
-function pdfText(pdf,text,x,y,pt,color,align='left'){text=String(text);pdf.setFont('helvetica','bold');pdf.setFontSize(pt);pdf.setTextColor(color);
- if(!/[\u0600-\u06FF]/.test(text)){pdf.text(text,x,y,{align});return}
- const c=document.createElement('canvas'),g=c.getContext('2d'),px=48,font=`700 ${px}px Cairo,Tahoma,Arial`;g.font=font;c.width=Math.ceil(g.measureText(text).width)+8;c.height=px*2;
- g.font=font;g.fillStyle=color;g.direction='rtl';g.textAlign='right';g.fillText(text,c.width-4,px*1.3);
- const k=pt*0.3528/px,w=c.width*k;pdf.addImage(c.toDataURL('image/png'),'PNG',align==='right'?x-w:align==='center'?x-w/2:x,y-px*1.3*k,w,c.height*k,undefined,'FAST')}
+// Pages are drawn on canvas (Arabic works there); logo and photos are placed on top
 function makePdf(r){if(!r)return; if(!window.jspdf?.jsPDF){alert('تعذر تحميل مكتبة PDF. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.');return}
  const {jsPDF}=window.jspdf,pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
- const en=state.settings.lang==='en',L=(ar,e)=>en?e:ar,dark='#1e2d3c',navy='#14263d',gray='#6e7882';
- // start/end follow the reading direction of the selected language
- const T=(text,pos,y,pt=10,color=dark)=>pdfText(pdf,text,en?pos:210-pos,y,pt,color,en?'left':'right');
+ const en=state.settings.lang==='en',K=6,GREEN='#b7db9c',INK='#12301c',LINE='#cfd8cc';
+ const pages=[];let g,over,y;
+ const X=(x,w=0)=>en?x:210-x-w;
+ const box=(x,yy,w,h,fill,stroke)=>{g.beginPath();g.roundRect(x,yy,w,h,1.5);if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.strokeStyle=stroke;g.lineWidth=.3;g.stroke()}};
+ const font=(size,weight)=>g.font=`${weight} ${size}px Cairo,Tahoma,Arial`;
+ const text=(t,x,yy,size=3.4,color=INK,align,max=190,weight=700)=>{t=String(t);font(size,weight);g.fillStyle=color;g.direction=/[\u0600-\u06FF]/.test(t)?'rtl':'ltr';g.textAlign=align||(en?'left':'right');g.fillText(t,x,yy,max)};
+ const cell=(t,x,w,yy,size,color,max)=>text(t,X(x,w)+w/2,yy,size,color,'center',max||w-3);
+ const wrap=(t,size,max)=>{font(size,700);const out=[];let line='';for(const word of String(t).split(/\s+/)){const next=line?line+' '+word:word;if(line&&g.measureText(next).width>max){out.push(line);line=word}else line=next}if(line)out.push(line);return out};
  const title=r.type==='warehouse'?L('تقرير عيوب المخزن','Warehouse Defect Report'):L('تقرير عيوب التعبئة','Packing Defect Report');
- const photos=[];r.defects.forEach(d=>(d.photos||[]).forEach(src=>photos.push({src,name:getDefName(d.defectId,r.type,d),qty:d.qty})));
- const header=()=>{pdf.setFillColor(20,38,61);pdf.rect(0,0,210,38,'F');drawLogo(pdf,10,7,24);
-  const factory=String(state.settings.factoryName||'').slice(0,42);
-  if(factory)pdfText(pdf,factory,39,17,12,'#ffffff');pdfText(pdf,title,39,factory?28:22,14,'#ffffff');
-  T(L('المفتش: ','Inspector: ')+String(r.inspector||'-').slice(0,40),12,46,9);T(L('التاريخ: ','Date: ')+r.date,112,46,9);
-  T(L('الكمية: ','Quantity: ')+String(r.quantity||'-'),12,53,9);if(r.supervisor)T(L('مشرف القسم: ','Supervisor: ')+String(r.supervisor).slice(0,40),112,53,9)};
- const perPage=6,photoPages=Math.ceil(photos.length/perPage);
- photos.forEach((ph,i)=>{const slot=i%perPage;if(!slot){if(i)pdf.addPage();header()}
-  const col=en?slot%2:1-slot%2,x=10+col*97,y=59+Math.floor(slot/2)*75;
-  pdf.setDrawColor(190,200,210);pdf.setLineWidth(.3);pdf.roundedRect(x,y,93,72,2,2,'S');
-  try{const p=pdf.getImageProperties(ph.src),k=Math.min(89/p.width,58/p.height),w=p.width*k,h=p.height*k;
-   pdf.addImage(ph.src,dataFormat(ph.src),x+2+(89-w)/2,y+2+(58-h)/2,w,h,undefined,'FAST')}
-  catch(e){pdfText(pdf,L('تعذر إضافة الصورة','Image could not be added'),x+46.5,y+32,8,gray,'center')}
-  pdfText(pdf,String(ph.name).slice(0,40),x+46.5,y+65,9,navy,'center');
-  pdfText(pdf,L('الكمية: ','Qty: ')+ph.qty,x+46.5,y+70,7.5,gray,'center')});
- // defect table: lists every defect, with or without photos
- if(photoPages)pdf.addPage();header();
- let y=66;const head=()=>{T(L('العيب','Defect'),12,y,10,navy);T(L('الكمية','Quantity'),175,y,10,navy);pdf.setDrawColor(200,210,220);pdf.line(12,y+3,198,y+3);y+=11};
- const room=()=>{if(y>275){pdf.addPage();y=20;head()}};
- head();
- r.defects.forEach((d,i)=>{room();T((i+1)+'. '+String(getDefName(d.defectId,r.type,d)).slice(0,65),12,y);T(String(d.qty),175,y);y+=9});
- if(r.notes){y+=4;room();T(L('ملاحظات المفتش:','Inspector notes:'),12,y,10,navy);y+=8;
-  let line='';for(const word of String(r.notes).split(/\s+/)){if((line+' '+word).length>85){room();T(line,12,y);y+=7;line=word}else line=(line+' '+word).trim()}room();T(line,12,y)}
- const n=pdf.getNumberOfPages();for(let p=1;p<=n;p++){pdf.setPage(p);pdfText(pdf,L('صفحة ','Page ')+p+L(' من ',' of ')+n,105,291,8,gray,'center')}
+ const factory=String(state.settings.factoryName||'');
+ const newPage=()=>{const c=document.createElement('canvas');c.width=210*K;c.height=297*K;g=c.getContext('2d');g.scale(K,K);g.fillStyle='#fff';g.fillRect(0,0,210,297);over=[];pages.push({c,g,over});
+  box(8,8,194,37,GREEN);
+  const src=state.settings.logo||(defaultLogo.complete&&defaultLogo.naturalWidth?defaultLogo:null);
+  if(src){box(12,11,22,22,'#fff');over.push({src,x:13,y:12,w:20,h:20})}
+  text(title,12,41,6,INK,'left',150);
+  if(factory)text(factory,198,19,4.4,INK,'right',120);text(r.date,198,27,3.4,INK,'right');
+  y=50};
+ const room=h=>{if(y+h>283){newPage();return true}return false};
+ const bar=t=>{box(8,y,194,8,GREEN);text(t,X(12),y+5.6,3.8);y+=10};
+ newPage();
+ bar(L('بيانات التقرير','Info'));
+ [[L('اسم المفتش','Inspector'),r.inspector],[L('مشرف القسم','Section supervisor'),r.supervisor],[L('التاريخ','Date'),r.date]].forEach(([k,v],i)=>{const x=8+i*65.3,w=63.4;box(X(x,w),y,w,14,'#fff',LINE);box(X(x,w),y,w,1,GREEN);text(k,X(x+3),y+5.5,2.8,'#587052',null,w-6);text(v||'-',X(x+3),y+11,3.6,INK,null,w-6)});
+ y+=18;
+ const s=stats(r),split=isSplit(r);
+ const tiles=split?[[L('فحص الجاكيت','Jackets checked'),s.j,'#0f4c7a',L('العيوب ','Defects ')+s.jn+' | \u200E'+s.jr],[L('فحص البنطلون','Trousers checked'),s.t,'#388a47',L('العيوب ','Defects ')+s.tn+' | \u200E'+s.tr]]:[[L('كمية الفحص','Quantity checked'),s.total,'#0f4c7a']];
+ tiles.push([L('عدد العيوب','Defects found'),s.count,'#c53a3c'],[L('النسبة المئوية','Defect rate'),s.rate,'#e08126']);
+ const tw=(194-(tiles.length-1)*3)/tiles.length;
+ tiles.forEach(([k,v,color,sub],i)=>{const x=8+i*(tw+3);box(X(x,tw),y,tw,22,color);cell(k,x,tw,y+6,3,'#fff');cell(v,x,tw,y+14,6.5,'#fff');if(sub)cell(sub,x,tw,y+19.5,2.7,'#fff')});
+ y+=26;
+ // defect table
+ const cols=split?[[L('اسم العيب','Defect name'),76],[L('جاكيت/بنطلون','Jacket/Trousers'),34],[L('العدد','Qty'),24],[L('القسم','Department'),60]]:[[L('اسم العيب','Defect name'),100],[L('العدد','Qty'),30],[L('القسم','Department'),64]];
+ const row=(vals,fill)=>{let x=8;vals.forEach((v,i)=>{const w=cols[i][1];box(X(x,w),y,w,7.5,fill,LINE);cell(v,x,w,y+5.2,3.2);x+=w})};
+ const thead=()=>{row(cols.map(c=>c[0]),'#c8e3b4');y+=7.5};
+ room(30);bar(L('تفاصيل العيوب','Details of defects found'));thead();
+ r.defects.forEach((d,i)=>{if(room(8))thead();const name=getDefName(d.defectId,r.type,d),dept=deptLabel(d)||'-';row(split?[name,secName(d.group)||'-',d.qty,dept]:[name,d.qty,dept],i%2?'#fbf9f3':'#fff');y+=7.5});
+ room(9);text(L('إجمالي العيوب: ','Defect total: ')+s.count,X(198),y+6,3.6,INK,en?'right':'left');y+=12;
+ // totals by department with donut chart
+ const byDept=new Map();r.defects.forEach(d=>{const k=deptLabel(d)||L('غير محدد','Not set');byDept.set(k,(byDept.get(k)||0)+Number(d.qty))});
+ if(s.count>0){const list=[...byDept].sort((a,b)=>b[1]-a[1]),colors=['#2461a3','#4aa55a','#e79a2f','#c53a3c','#7b5ea7','#2a9d9b'];
+  room(Math.max(58,22+list.length*7));bar(L('إجمالي العيوب حسب القسم','Total defects by department'));
+  const top=y;cell(L('القسم','Department'),8,70,y+5,3);cell(L('العدد','Total'),78,28,y+5,3);cell(L('النسبة','Percentage'),106,30,y+5,3);y+=8;
+  list.forEach(([k,n],i)=>{box(X(10,4),y+1.5,4,4,colors[i%6]);text(k,X(17),y+5,3.2,INK,null,58);cell(n,78,28,y+5,3.2);cell((n*100/s.count).toFixed(1)+'%',106,30,y+5,3.2);y+=7});
+  const cx=X(170),cy=top+22;let a=-Math.PI/2;list.forEach(([k,n],i)=>{const b=a+n/s.count*Math.PI*2;g.beginPath();g.arc(cx,cy,22,a,b);g.arc(cx,cy,12,b,a,true);g.fillStyle=colors[i%6];g.fill();a=b});
+  text(s.count,cx,cy+1,7,INK,'center');text(L('عيوب','Defects'),cx,cy+6,3,INK,'center');
+  y=Math.max(y,top+46)+4}
+ // comment and footer
+ const lines=wrap(r.notes||'-',3.4,184);room(22);bar(L('ملاحظات المفتش','Inspector comment'));
+ lines.forEach(l=>{room(6);text(l,X(12),y+4,3.4);y+=6});y+=4;
+ room(10);box(8,y,194,9,'#f6f7f4',LINE);text(L('المفتش: ','Inspector: ')+(r.inspector||'-'),X(12),y+6,3.2,INK,null,90);if(factory)text(L('من: ','From: ')+factory,X(198),y+6,3.2,INK,en?'right':'left',90);
+ // photo pages
+ const photos=[];r.defects.forEach(d=>(d.photos||[]).forEach(src=>photos.push({src,name:(d.group?secName(d.group)+' - ':'')+getDefName(d.defectId,r.type,d)})));
+ photos.forEach((ph,i)=>{const slot=i%6;if(!slot){newPage();bar(L('صور العيوب','Defect photos'))}
+  const x=X(8+(slot%2)*98,96),yy=60+Math.floor(slot/2)*75;box(x,yy,96,72,'#fff',LINE);over.push({src:ph.src,x:x+2,y:yy+2,w:92,h:60});text(ph.name,x+48,yy+68,3.4,INK,'center',92)});
+ pages.forEach((p,i)=>{g=p.g;text(L('صفحة ','Page ')+(i+1)+L(' من ',' of ')+pages.length,105,291,2.8,'#6e7882','center');
+  if(i)pdf.addPage();pdf.addImage(p.c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297,undefined,'FAST');
+  for(const o of p.over)try{const str=typeof o.src==='string',q=str?pdf.getImageProperties(o.src):{width:o.src.naturalWidth,height:o.src.naturalHeight},k=Math.min(o.w/q.width,o.h/q.height),w=q.width*k,h=q.height*k;
+   pdf.addImage(o.src,str?dataFormat(o.src):'PNG',o.x+(o.w-w)/2,o.y+(o.h-h)/2,w,h,undefined,'FAST')}catch(e){console.warn(e)}});
  const blob=pdf.output('blob'),filename=safeFile(`${r.type}-${r.inspector}-${r.date}`)+'.pdf';return {blob,filename,pdf};}
 async function sharePdf(id){let r=state.reports.find(x=>x.id===id),out=makePdf(r);if(!out)return;let file=new File([out.blob],out.filename,{type:'application/pdf'});if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:out.filename,text:tr('تقرير عيوب الجودة')+(r.supervisor?' - '+r.supervisor:'')});return}catch(e){if(e.name==='AbortError')return}}
  downloadBlob(out.blob,out.filename);window.open('https://wa.me/?text='+encodeURIComponent(tr('تقرير عيوب الجودة: ')+out.filename+(r.supervisor?' - '+r.supervisor:'')),'_blank');alert('تم تحميل PDF. أرفقه في محادثة واتساب المفتوحة.')}
@@ -200,6 +247,7 @@ $('#themeBtn').addEventListener('click',async()=>{state.settings.theme=state.set
 document.addEventListener('click',e=>{const menu=$('#topMenu');if(e.target.closest('#menuBtn')){menu.classList.toggle('hidden');$('#menuBtn').setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));return}const item=e.target.closest('[data-menu-go]');if(item){menu.classList.add('hidden');$('#menuBtn').setAttribute('aria-expanded','false');setPage(item.dataset.menuGo);return}if(menu&&!e.target.closest('#topMenu'))menu.classList.add('hidden')});
 
 const EN={
+'اكتب كمية فحص الجاكيت.':'Enter the jacket quantity.','اكتب كمية فحص البنطلون.':'Enter the trousers quantity.',
 'مشرف القسم':'Section Supervisor','اكتب اسم مشرف القسم':'Enter supervisor name','مشرف القسم: ':'Supervisor: ',
 'كل صفحة A4 تحتوي على 6 صور بأبعادها الأصلية. تظهر الصور التي أضفتها فقط.':'Each A4 page holds 6 photos in their original proportions. Only the photos you add appear.',
 'تقارير عيوب الجودة':'Defect Inspection Reports','القائمة':'Menu','الرئيسية':'Home','عيوب التعبئة':'Packing Defects','عيوب المخزن':'Warehouse Defects','إدارة مكتبة العيوب':'Manage Defect Library','أرشيف التقارير':'Reports Archive','المزيد والإعدادات':'More & Settings','تسجيل عيوب المخزن والتعبئة، مع الصور وتقارير PDF في خطوات بسيطة.':'Record warehouse and packing defects with photos and PDF reports.','ابدأ تقرير مخزن جديد':'Start a warehouse report','ابدأ تقرير تعبئة جديد':'Start a packing report','ملخص التقارير':'Reports Summary','إجمالي التقارير':'Total Reports','تقارير المخزن':'Warehouse Reports','تقارير التعبئة':'Packing Reports','عيوب بالمكتبة':'Library Defects','اختصارات':'Shortcuts','إدارة مكتبة العيوب':'Manage Defect Library','كل البيانات محفوظة على هذا الجهاز فقط. لا توجد مزامنة بين أجهزة المفتشين.':'All data is stored on this device only. There is no sync between inspectors.','تقرير جديد — البيانات الأساسية والصور':'New report — basic details and photos','رجوع':'Back','بيانات التقرير':'Report Details','اسم المفتش':'Inspector Name','اكتب اسم المفتش':'Enter inspector name','التاريخ':'Date','الكمية':'Quantity','إجمالي الكمية':'Total quantity','تفاصيل العيوب':'Defect Details','لا توجد عيوب مسجلة':'No defects recorded','اضغط إضافة عيب لبدء التسجيل.':'Tap Add Defect to start.','＋ إضافة عيب':'+ Add Defect','ملاحظات المفتش (اختياري)':'Inspector Notes (Optional)','أي ملاحظات إضافية...':'Additional notes...','حفظ التقرير':'Save Report','حذف':'Delete','اسم العيب':'Defect Name','اختر العيب من المكتبة':'Select a defect from the library','كمية العيب':'Defect Quantity','عدد القطع':'Number of pieces','📷 تصوير بالكاميرا':'📷 Take Photo','▧ اختيار صور':'▧ Choose Photos','صورة مضافة':'photos added','الأرشيف فارغ':'Archive is empty','التقارير التي تحفظها ستظهر هنا.':'Saved reports will appear here.','كل التقارير':'All Reports','المخزن':'Warehouse','التعبئة':'Packing','بحث باسم المفتش أو التاريخ':'Search by inspector or date','مكتبة العيوب':'Defect Library','كل مفتش يدير مكتبته على جهازه فقط':'Each inspector manages their own library on this device','إضافة':'Add','تعديل':'Edit','لا توجد عيوب مضافة حتى الآن.':'No defects added yet.','إعدادات هذا الجهاز فقط':'Settings for this device only','إعدادات التقرير':'Report Settings','اسم التطبيق':'App Name','اسم المصنع':'Factory Name','اسم المصنع الذي يظهر في التقرير':'Factory name shown on the report','اسم المفتش الافتراضي':'Default Inspector Name','يظهر تلقائياً في التقارير':'Automatically filled in reports','لوجو المصنع':'Factory Logo','إزالة اللوجو':'Remove Logo','حفظ الإعدادات':'Save Settings','النسخ الاحتياطي ونقل البيانات':'Backup & Data Transfer','احفظ نسخة تشمل التقارير والصور ومكتبة العيوب والإعدادات. احتفظ بها في مكان آمن لاستعادتها عند تغيير الهاتف.':'Back up reports, photos, defect library and settings. Keep it safe to restore when changing phones.','تصدير نسخة احتياطية':'Export Backup','استيراد نسخة احتياطية':'Import Backup','مهم: كل جهاز له قاعدة بيانات مستقلة. لا توجد سحابة أو حسابات أو مزامنة أو وصول مدير لتقارير المفتشين.':'Important: Each device has its own separate database. There is no cloud, account, sync, or manager access to inspectors’ reports.','تنسيق صفحات الصور في PDF':'PDF Photo Page Layout','كل صفحة A4 تحتوي على 8 صور مرتبة في صفين وأربعة صفوف. التطبيق يحسب عدد الصفحات تلقائياً: 8 صور = صفحة واحدة، 16 صورة = صفحتان، 24 صورة = 3 صفحات، وهكذا.':'Each A4 page contains 8 photos arranged in 2 columns and 4 rows. The app calculates pages automatically: 8 photos = 1 page, 16 photos = 2 pages, 24 photos = 3 pages, and so on.','لغة التطبيق / App language':'App Language','العربية':'Arabic','English':'English','حفظ':'Save','إلغاء':'Cancel','واتساب':'WhatsApp','عيب':'defect','صورة':'photo','كمية':'Qty','إجمالي العيوب':'Total defects','العيب':'Defect','صور':'photos','PDF':'PDF','فتح':'Open','تنزيل PDF':'Download PDF','إغلاق':'Close','لم تسجل أي عيوب. هل تريد حفظ التقرير بدون عيوب؟':'No defects have been recorded. Save this report anyway?','أضف عيوباً إلى مكتبة ':'Add defects to the library: ',' أولاً من صفحة مكتبة العيوب.':' first from the Defect Library page.','حذف هذا العيب من المكتبة؟':'Delete this defect from the library?','هل تريد حذف التقرير نهائياً من هذا الجهاز؟':'Permanently delete this report from this device?','سيتم استبدال البيانات الحالية ببيانات النسخة الاحتياطية. هل تريد المتابعة؟':'Current data will be replaced by the backup. Continue?','ملف النسخة الاحتياطية غير صالح.':'Invalid backup file.','تم استيراد النسخة الاحتياطية.':'Backup imported.','تم حفظ الإعدادات.':'Settings saved.','تم حفظ التقرير على هذا الجهاز.':'Report saved on this device.','إضافة عيب جديد':'Add New Defect','تعديل العيب':'Edit Defect','إضافة عيب':'Add Defect','مسح العيب':'Delete Defect','اسم العيب بالعربي':'Defect Name in Arabic','اسم العيب بالإنجليزي':'Defect Name in English','حفظ العيب':'Save Defect','اكتب اسم العيب':'Enter defect name','لا توجد تقارير مطابقة.':'No matching reports.','تم حفظ الإعدادات.':'Settings saved.','تم حفظ التقرير على هذا الجهاز.':'Report saved on this device.','اختر اسم العيب لكل سطر.':'Select a defect for each row.','اكتب كمية كل عيب.':'Enter the quantity for each defect.','اكتب اسم المفتش.':'Enter the inspector name.','اكتب الكمية.':'Enter the quantity.','تم تحميل PDF. أرفقه في محادثة واتساب المفتوحة.':'PDF downloaded. Attach it to the open WhatsApp chat.','DEFECT SUMMARY':'DEFECT SUMMARY','مساحة التخزين غير كافية. صدّر نسخة احتياطية واحذف الصور الكبيرة غير الضرورية.':'Storage is full. Export a backup and remove large unnecessary photos.','تعذر تحميل مكتبة PDF. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.':'Could not load the PDF library. Check your internet connection and try again.','تقرير عيوب الجودة':'Quality Defect Report','تقرير عيوب الجودة: ':'Quality Defect Report: ','لا توجد تقارير مطابقة.':'No matching reports.','لا توجد تقارير مطابقة':'No matching reports','لا توجد عيوب مضافة حتى الآن.':'No defects have been added yet.','لا توجد عيوب مسجلة':'No defects recorded','اضغط إضافة عيب لبدء التسجيل.':'Tap Add Defect to start recording.','إزالة اللوجو':'Remove Logo','إجمالي العيوب':'Total Defects','ملاحظات المفتش':'Inspector Notes','صور العيب':'Defect Photos','صفحة':'Page','إجمالي الكمية':'Total Quantity','العيب ':'Defect ','ابدأ تقرير مخزن جديد':'Start a Warehouse Report','ابدأ تقرير تعبئة جديد':'Start a Packing Report','إعدادات هذا الجهاز فقط':'Settings on this device only','تقرير جديد':'New Report','التقارير المحفوظة على هذا الجهاز':'Reports saved on this device','النسخ الاحتياطي ونقل البيانات':'Backup & Restore','اختر العيب من المكتبة':'Choose a defect from the library','حذف الصورة':'Delete photo','إضافة عيب':'Add Defect','إضافة عيب جديد':'Add New Defect','تعديل العيب':'Edit Defect','إضافة عيب':'Add Defect','مسح العيب':'Delete Defect','اسم العيب بالعربي':'Defect Name in Arabic','اسم العيب بالإنجليزي':'Defect Name in English','حفظ العيب':'Save Defect','تعديل':'Edit','إلغاء':'Cancel','حفظ':'Save','تأكيد':'Confirm','مكتبة العيوب':'Defect Library','اسم المفتش الافتراضي':'Default Inspector Name','اسم المصنع الذي يظهر في التقرير':'Factory name shown in the report','يظهر تلقائياً في التقارير':'Automatically added to reports','كل مفتش يدير مكتبته على جهازه فقط':'Each inspector manages their own library on this device only','كل البيانات محفوظة على هذا الجهاز فقط. لا توجد مزامنة بين أجهزة المفتشين.':'All data is stored locally on this device. No sync between inspectors.','مهم: كل جهاز له قاعدة بيانات مستقلة. لا يرى المدير تقارير المفتشين من جهازه، ولا تنتقل التعديلات بين الأجهزة تلقائياً.':'Important: Each device has its own separate database. The manager cannot view inspectors’ reports remotely, and changes do not sync between devices.'
