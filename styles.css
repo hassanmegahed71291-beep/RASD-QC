@@ -16,3 +16,5 @@ html[data-theme="dark"] .card,html[data-theme="dark"] .defect-row{background:var
 @media(max-width:420px){.header-tools{gap:5px}.header-control{padding:0 6px}.header-control select{max-width:48px}.brand small{font-size:9px}}
 
 .lang-btn{font-size:12px;font-weight:800;min-width:42px;padding:0 8px;cursor:pointer}.library-group{margin:12px 0 18px}.library-group h3{font-size:13px;color:var(--teal);margin:12px 0 4px;padding:7px 10px;background:#eef6f6;border-radius:9px}html[data-theme="dark"] .library-group h3{background:#203e43;color:#8ddbd2}
+
+[data-report-row]{flex-wrap:wrap}[data-report-row] .grow{flex-basis:100%}

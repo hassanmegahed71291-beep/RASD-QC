@@ -37,24 +37,30 @@ const DEPT={packing:['التعبئة','Packing'],warehouse:['المخزن','Ware
 const L=(ar,en)=>state.settings.lang==='en'?en:ar;
 const secName=g=>g==='jacket'?L('جاكيت','Jacket'):g==='trousers'?L('بنطلون','Trousers'):'';
 const deptLabel=d=>L(d.deptAr,d.deptEn)||L(d.deptEn,d.deptAr)||'';
+const DEPTS={lining:['تحضيرات البطانة','Lining preparation'],press:['المكوى','Pressing'],sleeve:['تحضيرات الكم','Sleeve preparation'],assembly:['التجميع','Assembly'],trousers:['تحضيرات البنطلون','Trousers preparation']};
+const NEW_DEFECTS={jacket:[['بدون تيكيت','Missing label','lining'],['تيكيت خطأ','Wrong label','lining'],['بدون زرار الجيب','Missing pocket button','press'],['زرار الكم مكسور','Broken sleeve button','sleeve'],['زرار خطأ','Wrong button','sleeve'],['بدون علاقة','Missing hanging loop','assembly'],['علاقة خطأ','Wrong hanging loop','assembly']],
+ trousers:[['بدون تيكيت','Missing label','trousers'],['تيكيت خطأ','Wrong label','trousers'],['بدون زرار الجيب','Missing pocket button','assembly'],['زرار خطأ','Wrong button','assembly']]};
+function addNewDefects(){for(const [group,list] of Object.entries(NEW_DEFECTS))list.forEach(([nameAr,nameEn,k],i)=>{const [deptAr,deptEn]=DEPTS[k],old=state.library.packing.find(x=>x.group===group&&x.nameAr===nameAr);if(old)Object.assign(old,{deptAr,deptEn});else state.library.packing.push({id:'v4-'+group+'-'+i,name:nameAr,nameAr,nameEn,group,deptAr,deptEn})})}
 function seedDefects(){
- let v=state.settings.defectsVersion;if(v===3)return;
+ let v=state.settings.defectsVersion;if(v===4)return;
+ if(v!==3){
  if(v!==2)for(const type of ['packing','warehouse'])state.library[type]=DEFAULT_DEFECTS[type].map(([nameAr,nameEn],i)=>({id:'v2-'+type+'-'+i,name:nameAr,nameAr,nameEn}));
  for(const type of ['packing','warehouse'])state.library[type]=state.library[type].map(x=>({deptAr:DEPT[type][0],deptEn:DEPT[type][1],...x}));
  const p=state.library.packing;
  state.library.packing=['jacket','trousers'].flatMap(g=>p.filter(x=>x.group!==(g==='jacket'?'trousers':'jacket')).map(x=>({...x,id:x.id+'-'+g,group:g})));
- state.settings.defectsVersion=3;
+ }
+ addNewDefects();state.settings.defectsVersion=4;
 }
 const isSplit=r=>r.type==='packing'&&(r.jacketQty!==undefined||r.trousersQty!==undefined);
 function stats(r){const n=g=>r.defects.filter(d=>!g||d.group===g).reduce((a,d)=>a+(Number(d.qty)||0),0),pct=(a,b)=>b>0?(a*100/b).toFixed(1)+'%':'—';
  const j=Number(r.jacketQty)||0,t=Number(r.trousersQty)||0,total=isSplit(r)?j+t:Number(r.quantity)||0;
  return {total,count:n(),rate:pct(n(),total),j,t,jn:n('jacket'),tn:n('trousers'),jr:pct(n('jacket'),j),tr:pct(n('trousers'),t)}}
 function liveStats(){const box=$('#liveStats');if(!box)return;
- const lib=state.library[draft.type],s=stats({...draft,defects:draft.defects.map(d=>({...d,group:lib.find(x=>x.id===d.defectId)?.group}))});
+ const lib=state.library[draft.type],s=stats({...draft,defects:draft.defects.map(d=>({...d,group:(lib.find(x=>x.id===d.defectId)||d).group}))});
  const cell=(v,t)=>`<div class="stat"><b>${v}</b><span>${t}</span></div>`;
  box.innerHTML=cell(s.count,L('عدد العيوب','Defect count'))+cell(s.rate,L('النسبة المئوية','Defect rate'))+(draft.type==='packing'?cell(s.jr,L('نسبة الجاكيت','Jacket rate'))+cell(s.tr,L('نسبة البنطلون','Trousers rate')):'')}
 async function save(){try{if(db)await new Promise((res,rej)=>{let t=db.transaction('state','readwrite');t.objectStore('state').put(state,STORE);t.oncomplete=res;t.onerror=()=>rej(t.error)});else localStorage.setItem(STORE,JSON.stringify(state))}catch(e){alert('مساحة التخزين غير كافية. صدّر نسخة احتياطية واحذف الصور الكبيرة غير الضرورية.');throw e}}
-function setPage(p){page=p;render();window.scrollTo(0,0)}
+function setPage(p){if(draft?.editing)draft=null;page=p;render();window.scrollTo(0,0)}
 function imgLogo(){return state.settings.logo||'./assets/rasd-icon.png'}
 function pageTitle(k){return k==='warehouse'?'عيوب المخزن':'عيوب التعبئة'}
 function defectLabel(d){const en=state.settings.lang==='en';return en?(d.nameEn||d.name||d.nameAr||''):(d.nameAr||d.name||d.nameEn||'')}
@@ -77,7 +83,7 @@ function home(){let wh=state.reports.filter(x=>x.type==='warehouse').length,pk=s
  <p class="footnote">كل البيانات محفوظة على هذا الجهاز فقط. لا توجد مزامنة بين أجهزة المفتشين.</p></div>`}
 function inspectionPage(type){if(!draft||draft.type!==type)draft={id:uid(),type,date:today(),inspector:state.settings.inspectorName,quantity:'',defects:[],notes:''};
  const lib=state.library[type]||[];
- return `<div class="container"><div class="page-head"><div><h1>${pageTitle(type)}</h1><p>تقرير جديد — البيانات الأساسية والصور</p></div><button class="btn outline small" data-go="home">رجوع</button></div>
+ return `<div class="container"><div class="page-head"><div><h1>${pageTitle(type)}</h1><p>${draft.editing?L('تعديل تقرير محفوظ','Editing a saved report'):'تقرير جديد — البيانات الأساسية والصور'}</p></div><button class="btn outline small" data-go="home">رجوع</button></div>
  <div class="card"><div class="section-title">بيانات التقرير</div><div class="grid2">
  <div class="field"><label>اسم المفتش</label><input id="inspector" value="${esc(draft.inspector)}" placeholder="اكتب اسم المفتش"></div>
  <div class="field"><label>التاريخ</label><input id="date" type="date" value="${esc(draft.date)}"></div></div>
@@ -88,8 +94,8 @@ function inspectionPage(type){if(!draft||draft.type!==type)draft={id:uid(),type,
  <button class="btn secondary full" id="addDefect">＋ إضافة عيب</button></div>
  <div class="card"><div class="stat-grid" id="liveStats"></div></div>
  <div class="card"><div class="field"><label>ملاحظات المفتش (اختياري)</label><textarea id="notes" rows="2" placeholder="أي ملاحظات إضافية...">${esc(draft.notes)}</textarea></div>
- <button class="btn full" id="saveReport">حفظ التقرير</button></div></div>`}
-function defectEditor(d,i,lib){const opt=x=>`<option value="${esc(x.id)}" ${d.defectId===x.id?'selected':''}>${esc((x.group?secName(x.group)+' - ':'')+defectLabel(x))}</option>`;let opts=['jacket','trousers'].map(g=>{const a=lib.filter(x=>x.group===g);return a.length?`<optgroup label="${secName(g)}">${a.map(opt).join('')}</optgroup>`:''}).join('')+lib.filter(x=>!x.group).map(opt).join('');return `<div class="defect-row" data-defect="${d.id}"><div class="defect-top"><b>العيب ${i+1}</b><button class="btn danger small" data-remove-defect="${d.id}">حذف</button></div>
+ <button class="btn full" id="saveReport">${draft.editing?L('حفظ التعديلات','Save changes'):'حفظ التقرير'}</button></div></div>`}
+function defectEditor(d,i,lib){const opt=x=>`<option value="${esc(x.id)}" ${d.defectId===x.id?'selected':''}>${esc((x.group?secName(x.group)+' - ':'')+defectLabel(x))}</option>`;let opts=['jacket','trousers'].map(g=>{const a=lib.filter(x=>x.group===g);return a.length?`<optgroup label="${secName(g)}">${a.map(opt).join('')}</optgroup>`:''}).join('')+lib.filter(x=>!x.group).map(opt).join('');if(d.defectId&&!lib.some(x=>x.id===d.defectId))opts+=opt({...d,id:d.defectId});return `<div class="defect-row" data-defect="${d.id}"><div class="defect-top"><b>العيب ${i+1}</b><button class="btn danger small" data-remove-defect="${d.id}">حذف</button></div>
  <div class="field"><label>اسم العيب</label><select data-defect-select="${d.id}"><option value="">اختر العيب من المكتبة</option>${opts}</select></div>
  <div class="field"><label>كمية العيب</label><input type="number" min="1" inputmode="numeric" data-defect-qty="${d.id}" value="${esc(d.qty)}" placeholder="عدد القطع"></div>
  <div class="photo-actions"><button class="btn outline small" data-camera="${d.id}">📷 تصوير بالكاميرا</button><button class="btn outline small" data-gallery="${d.id}">▧ اختيار صور</button></div>
@@ -98,7 +104,7 @@ function defectEditor(d,i,lib){const opt=x=>`<option value="${esc(x.id)}" ${d.de
 function archivePage(){let rows=[...state.reports].sort((a,b)=>b.createdAt-a.createdAt);return `<div class="container"><div class="page-head"><div><h1>أرشيف التقارير</h1><p>التقارير المحفوظة على هذا الجهاز</p></div><span class="badge-count">${rows.length} تقرير</span></div>
  <div class="archive-filter"><select id="archiveType"><option value="all">كل التقارير</option><option value="warehouse">المخزن</option><option value="packing">التعبئة</option></select><input class="search" id="archiveSearch" placeholder="بحث باسم المفتش أو التاريخ"></div>
  <div class="card" id="archiveRows">${rows.length?rows.map(reportRow).join(''):`<div class="empty"><strong>الأرشيف فارغ</strong>التقارير التي تحفظها ستظهر هنا.</div>`}</div></div>`}
-function reportRow(r){let photos=r.defects.reduce((n,d)=>n+(d.photos||[]).length,0);return `<div class="list-item" data-report-row="${r.id}"><div class="grow"><b>${pageTitle(r.type)}</b><small>${esc(r.inspector)}${r.supervisor?` · ${esc(r.supervisor)}`:''} · ${fmtDate(r.date)} · كمية ${esc(r.quantity||'—')} · ${r.defects.length} عيب · ${photos} صورة</small></div><div class="tools"><button class="btn small" data-open="${r.id}">فتح</button><button class="btn outline small" data-pdf="${r.id}">PDF</button><button class="btn danger small" data-delete-report="${r.id}">×</button></div></div>`}
+function reportRow(r){let photos=r.defects.reduce((n,d)=>n+(d.photos||[]).length,0);return `<div class="list-item" data-report-row="${r.id}"><div class="grow"><b>${pageTitle(r.type)}</b><small>${esc(r.inspector)}${r.supervisor?` · ${esc(r.supervisor)}`:''} · ${fmtDate(r.date)} · كمية ${esc(r.quantity||'—')} · ${r.defects.length} عيب · ${photos} صورة</small></div><div class="tools"><button class="btn small" data-open="${r.id}">فتح</button><button class="btn secondary small" data-edit="${r.id}">${L('تعديل','Edit')}</button><button class="btn outline small" data-pdf="${r.id}">PDF</button><button class="btn danger small" data-delete-report="${r.id}">×</button></div></div>`}
 function libraryPage(){const en=state.settings.lang==='en';return `<div class="container"><div class="page-head"><div><h1>${en?'Defect Library Management':'إدارة مكتبة العيوب'}</h1><p>${en?'Enter each defect in Arabic and English. The app displays the selected language.':'أدخل اسم كل عيب بالعربية والإنجليزية، وسيظهر حسب لغة التطبيق المختارة.'}</p></div></div>
  <div class="card"><div class="section-title"><span>${en?'Warehouse Defects':'عيوب المخزن'}</span><button class="btn small" data-add-lib="warehouse">＋ ${en?'Add Defect':'إضافة عيب'}</button></div>${libraryRows('warehouse')}</div>
  <div class="card"><div class="section-title"><span>${en?'Packing Defects':'عيوب التعبئة'}</span><button class="btn small" data-add-lib="packing">＋ ${en?'Add Defect':'إضافة عيب'}</button></div>${libraryRows('packing')}</div></div>`}
@@ -128,7 +134,7 @@ function bind(){
   $('#addDefect').onclick=()=>{if(!state.library[page].length){alert('أضف عيوباً إلى مكتبة '+pageTitle(page)+' أولاً من صفحة مكتبة العيوب.');return}draft.defects.push({id:uid(),defectId:'',qty:'',photos:[]});render()};
   $('#saveReport').onclick=saveReport;
  }
- if(page==='archive'){filterArchive();$('#archiveType').onchange=filterArchive;$('#archiveSearch').oninput=filterArchive;$$('[data-open]').forEach(b=>b.onclick=()=>openReport(b.dataset.open));$$('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(b.dataset.pdf));$$('[data-delete-report]').forEach(b=>b.onclick=()=>deleteReport(b.dataset.deleteReport))}
+ if(page==='archive'){filterArchive();$('#archiveType').onchange=filterArchive;$('#archiveSearch').oninput=filterArchive;$$('[data-open]').forEach(b=>b.onclick=()=>openReport(b.dataset.open));$$('[data-edit]').forEach(b=>b.onclick=()=>editReport(b.dataset.edit));$$('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(b.dataset.pdf));$$('[data-delete-report]').forEach(b=>b.onclick=()=>deleteReport(b.dataset.deleteReport))}
  if(page==='library'){
   $$('[data-add-lib]').forEach(b=>b.onclick=()=>editLibrary(b.dataset.addLib));
   $$('[data-edit-lib]').forEach(b=>b.onclick=()=>{let [t,id]=b.dataset.editLib.split(':');editLibrary(t,id)});
@@ -143,9 +149,9 @@ function photoPicker(id,camera){let inp=document.createElement('input');inp.type
 function compressImage(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onerror=reject;r.onload=()=>{let im=new Image();im.onload=()=>{let max=1800,scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.82))};im.onerror=reject;im.src=r.result};r.readAsDataURL(file)})}
 async function saveReport(){if(!draft.inspector.trim()){alert('اكتب اسم المفتش.');return}if(draft.type==='packing'){draft.quantity=String((Number(draft.jacketQty)||0)+(Number(draft.trousersQty)||0));draft.jacketQty=draft.jacketQty||'';draft.trousersQty=draft.trousersQty||''}
  if(!draft.quantity||Number(draft.quantity)<=0){alert('اكتب الكمية.');return}
- for(const g of ['jacket','trousers'])if(draft.type==='packing'&&!(Number(draft[g+'Qty'])>0)&&draft.defects.some(d=>state.library.packing.find(x=>x.id===d.defectId)?.group===g)){alert(g==='jacket'?'اكتب كمية فحص الجاكيت.':'اكتب كمية فحص البنطلون.');return}if(!draft.defects.length){if(!confirm('لم تسجل أي عيوب. هل تريد حفظ التقرير بدون عيوب؟'))return}
+ for(const g of ['jacket','trousers'])if(draft.type==='packing'&&!(Number(draft[g+'Qty'])>0)&&draft.defects.some(d=>(state.library.packing.find(x=>x.id===d.defectId)||d).group===g)){alert(g==='jacket'?'اكتب كمية فحص الجاكيت.':'اكتب كمية فحص البنطلون.');return}if(!draft.defects.length){if(!confirm('لم تسجل أي عيوب. هل تريد حفظ التقرير بدون عيوب؟'))return}
  for(let d of draft.defects){if(!d.defectId){alert('اختر اسم العيب لكل سطر.');return}if(!d.qty||Number(d.qty)<=0){alert('اكتب كمية كل عيب.');return}}
- let rec={...draft,createdAt:Date.now(),defects:draft.defects.map(d=>{let lib=(state.library[draft.type]||[]).find(x=>x.id===d.defectId);return {...d,nameAr:lib?.nameAr||lib?.name||'',nameEn:lib?.nameEn||lib?.name||'',group:lib?.group||'',deptAr:lib?.deptAr||'',deptEn:lib?.deptEn||'',photos:[...d.photos]}})};state.reports.push(rec);await save();draft=null;alert('تم حفظ التقرير على هذا الجهاز.');setPage('archive')}
+ let rec={...draft,createdAt:Date.now(),defects:draft.defects.map(d=>{let lib=(state.library[draft.type]||[]).find(x=>x.id===d.defectId);return {...d,nameAr:lib?lib.nameAr||lib.name:d.nameAr||'',nameEn:lib?lib.nameEn||lib.name:d.nameEn||'',group:(lib||d).group||'',deptAr:(lib||d).deptAr||'',deptEn:(lib||d).deptEn||'',photos:[...d.photos]}})};const edited=rec.editing;delete rec.editing;if(edited){const old=state.reports.find(x=>x.id===rec.id);rec.createdAt=old.createdAt;state.reports[state.reports.indexOf(old)]=rec}else state.reports.push(rec);await save();draft=null;alert(edited?L('تم حفظ التعديلات.','Changes saved.'):'تم حفظ التقرير على هذا الجهاز.');setPage('archive')}
 function editLibrary(type,id){const old=id?state.library[type].find(x=>x.id===id):null;
  const field=(k,label,val,ltr)=>`<div class="field"><label>${label}</label><input id="${k}" ${ltr?'dir="ltr"':''} value="${esc(val||'')}"></div>`;
  const sec=type==='packing'?`<div class="field"><label>${L('جاكيت أو بنطلون','Jacket or trousers')}</label><select id="libGroup">${old?'':`<option value="both">${L('الاثنين','Both')}</option>`}${['jacket','trousers'].map(g=>`<option value="${g}" ${old?.group===g?'selected':''}>${secName(g)}</option>`).join('')}</select></div>`:'';
@@ -156,7 +162,8 @@ function editLibrary(type,id){const old=id?state.library[type].find(x=>x.id===id
   await save();closeModal();render()}}
 function modal(html){$('#modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal">${html}</div></div>`;applyLanguage()}
 function closeModal(){$('#modalRoot').innerHTML=''}
-function filterArchive(){let type=$('#archiveType').value,q=$('#archiveSearch').value.toLowerCase();let rows=state.reports.filter(r=>(type==='all'||r.type===type)&&(`${r.inspector} ${r.supervisor||''} ${r.date} ${pageTitle(r.type)}`.toLowerCase().includes(q))).sort((a,b)=>b.createdAt-a.createdAt);$('#archiveRows').innerHTML=rows.length?rows.map(reportRow).join(''):`<div class="empty">لا توجد تقارير مطابقة.</div>`;$$('[data-open]').forEach(b=>b.onclick=()=>openReport(b.dataset.open));$$('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(b.dataset.pdf));$$('[data-delete-report]').forEach(b=>b.onclick=()=>deleteReport(b.dataset.deleteReport))}
+function filterArchive(){let type=$('#archiveType').value,q=$('#archiveSearch').value.toLowerCase();let rows=state.reports.filter(r=>(type==='all'||r.type===type)&&(`${r.inspector} ${r.supervisor||''} ${r.date} ${pageTitle(r.type)}`.toLowerCase().includes(q))).sort((a,b)=>b.createdAt-a.createdAt);$('#archiveRows').innerHTML=rows.length?rows.map(reportRow).join(''):`<div class="empty">لا توجد تقارير مطابقة.</div>`;$$('[data-open]').forEach(b=>b.onclick=()=>openReport(b.dataset.open));$$('[data-edit]').forEach(b=>b.onclick=()=>editReport(b.dataset.edit));$$('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(b.dataset.pdf));$$('[data-delete-report]').forEach(b=>b.onclick=()=>deleteReport(b.dataset.deleteReport))}
+function editReport(id){const r=state.reports.find(x=>x.id===id);if(!r)return;setPage(r.type);draft={...structuredClone(r),editing:true};render()}
 function downloadPdf(id){const out=makePdf(state.reports.find(r=>r.id===id));if(out)downloadBlob(out.blob,out.filename)}
 function openReport(id){const r=state.reports.find(x=>x.id===id);if(!r)return;
  const defects=r.defects.map((d,i)=>`<div class="defect-row"><div class="defect-top"><b>${i+1}. ${d.group?secName(d.group)+' - ':''}${esc(defectLabel(d))}</b><span class="pill">كمية ${esc(d.qty)}</span></div><div class="photo-grid">${(d.photos||[]).map(src=>`<div class="photo-thumb"><img src="${src}"></div>`).join('')}</div></div>`).join('');
@@ -210,8 +217,9 @@ function makePdf(r){if(!r)return; if(!window.jspdf?.jsPDF){alert('تعذر تح�
  const row=(vals,fill)=>{let x=8;vals.forEach((v,i)=>{const w=cols[i][1];box(X(x,w),y,w,7.5,fill,LINE);cell(v,x,w,y+5.2,3.2);x+=w})};
  const thead=()=>{row(cols.map(c=>c[0]),'#c8e3b4');y+=7.5};
  room(30);bar(L('تفاصيل العيوب','Details of defects found'));thead();
- r.defects.forEach((d,i)=>{if(room(8))thead();const name=getDefName(d.defectId,r.type,d),dept=deptLabel(d)||'-';row(split?[name,secName(d.group)||'-',d.qty,dept]:[name,d.qty,dept],i%2?'#fbf9f3':'#fff');y+=7.5});
- room(9);text(L('إجمالي العيوب: ','Defect total: ')+s.count,X(198),y+6,3.6,INK,en?'right':'left');y+=12;
+ const merged=new Map();r.defects.forEach(d=>{const k=[getDefName(d.defectId,r.type,d),d.group,deptLabel(d)].join('|'),m=merged.get(k);if(m)m.qty+=Number(d.qty)||0;else merged.set(k,{...d,qty:Number(d.qty)||0})});
+ [...merged.values()].forEach((d,i)=>{if(room(8))thead();const name=getDefName(d.defectId,r.type,d),dept=deptLabel(d)||'-';row(split?[name,secName(d.group)||'-',d.qty,dept]:[name,d.qty,dept],i%2?'#fbf9f3':'#fff');y+=7.5});
+ if(room(8))thead();row(split?[L('الإجمالي','Total'),'',s.count,'']:[L('الإجمالي','Total'),s.count,''],'#e3f0d8');y+=12;
  // totals by department with donut chart
  const byDept=new Map();r.defects.forEach(d=>{const k=deptLabel(d)||L('غير محدد','Not set');byDept.set(k,(byDept.get(k)||0)+Number(d.qty))});
  if(s.count>0){const list=[...byDept].sort((a,b)=>b[1]-a[1]),colors=['#2461a3','#4aa55a','#e79a2f','#c53a3c','#7b5ea7','#2a9d9b'];
@@ -226,9 +234,9 @@ function makePdf(r){if(!r)return; if(!window.jspdf?.jsPDF){alert('تعذر تح�
  lines.forEach(l=>{room(6);text(l,X(12),y+4,3.4);y+=6});y+=4;
  room(10);box(8,y,194,9,'#f6f7f4',LINE);text(L('المفتش: ','Inspector: ')+(r.inspector||'-'),X(12),y+6,3.2,INK,null,90);if(factory)text(L('من: ','From: ')+factory,X(198),y+6,3.2,INK,en?'right':'left',90);
  // photo pages
- const photos=[];r.defects.forEach(d=>(d.photos||[]).forEach(src=>photos.push({src,name:(d.group?secName(d.group)+' - ':'')+getDefName(d.defectId,r.type,d)})));
+ const photos=[];r.defects.forEach(d=>(d.photos||[]).forEach(src=>photos.push({src,name:(d.group?secName(d.group)+' - ':'')+getDefName(d.defectId,r.type,d),info:(deptLabel(d)?L('القسم: ','Department: ')+deptLabel(d)+'  |  ':'')+L('الكمية: ','Qty: ')+d.qty})));
  photos.forEach((ph,i)=>{const slot=i%6;if(!slot){newPage();bar(L('صور العيوب','Defect photos'))}
-  const x=X(8+(slot%2)*98,96),yy=60+Math.floor(slot/2)*75;box(x,yy,96,72,'#fff',LINE);over.push({src:ph.src,x:x+2,y:yy+2,w:92,h:60});text(ph.name,x+48,yy+68,3.4,INK,'center',92)});
+  const x=X(8+(slot%2)*98,96),yy=60+Math.floor(slot/2)*75;box(x,yy,96,72,'#fff',LINE);over.push({src:ph.src,x:x+2,y:yy+2,w:92,h:58});text(ph.name,x+48,yy+65,3.4,INK,'center',92);text(ph.info,x+48,yy+70,2.9,'#587052','center',92)});
  pages.forEach((p,i)=>{g=p.g;text(L('صفحة ','Page ')+(i+1)+L(' من ',' of ')+pages.length,105,291,2.8,'#6e7882','center');
   if(i)pdf.addPage();pdf.addImage(p.c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297,undefined,'FAST');
   for(const o of p.over)try{const str=typeof o.src==='string',q=str?pdf.getImageProperties(o.src):{width:o.src.naturalWidth,height:o.src.naturalHeight},k=Math.min(o.w/q.width,o.h/q.height),w=q.width*k,h=q.height*k;
