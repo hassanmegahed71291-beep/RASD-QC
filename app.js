@@ -215,8 +215,8 @@ function makeSummaryPdf(x){if(!window.jspdf?.jsPDF){alert('تعذر تحميل �
  x.rows.forEach((d,i)=>{if(room(h))head();row(split?[d.name,secName(d.group)||'-',d.qty,d.dept]:[d.name,d.qty,d.dept],i%2?'#fbf9f3':'#fff')});
  room(h);row(split?[L('الإجمالي','Total'),'',x.count,'']:[L('الإجمالي','Total'),x.count,''],'#e3f0d8');y+=4;
  if(x.count>0){const colors=['#2461a3','#4aa55a','#e79a2f','#c53a3c','#7b5ea7','#2a9d9b','#8a6d3b','#d0588f'];room(10+deptH);bar(L('إجمالي العيوب حسب القسم','Total defects by department'));
-  const top=y;cell(L('القسم','Department'),8,70,y+5,3);cell(L('العدد','Total'),78,28,y+5,3);cell(L('النسبة','Percentage'),106,30,y+5,3);y+=8;
-  x.depts.forEach(([k,n],i)=>{box(X(10,4),y+1,4,4,colors[i%8]);text(k,X(17),y+4.4,3.2,'#12301c',null,58);cell(n,78,28,y+4.4,3.2);cell((n*100/x.count).toFixed(1)+'%',106,30,y+4.4,3.2);y+=6});
+  const top=y;cell(L('القسم','Department'),8,70,y+5,3);cell(L('العدد','Total'),78,28,y+5,3);cell(L('من الفحص','Of checked'),106,30,y+5,3);y+=8;
+  x.depts.forEach(([k,n],i)=>{box(X(10,4),y+1,4,4,colors[i%8]);text(k,X(17),y+4.4,3.2,'#12301c',null,58);cell(n,78,28,y+4.4,3.2);cell(x.total>0?(n*100/x.total).toFixed(1)+'%':'—',106,30,y+4.4,3.2);y+=6});
   let a=-Math.PI/2;const cx=X(170),cy=top+22;x.depts.forEach(([k,n],i)=>{const b=a+n/x.count*Math.PI*2;g.beginPath();g.arc(cx,cy,21,a,b);g.arc(cx,cy,11.5,b,a,true);g.fillStyle=colors[i%8];g.fill();a=b});
   text(x.count,cx,cy+1,7,'#12301c','center');text(L('عيوب','Defects'),cx,cy+6,3,'#12301c','center')}
  finish();return {blob:pdf.output('blob'),filename:safeFile(`summary-${x.type}-${x.from}_${x.to}`)+'.pdf',pdf}}
@@ -280,8 +280,8 @@ function makePdf(r){if(!r)return; if(!window.jspdf?.jsPDF){alert('تعذر تح�
  const byDept=new Map();r.defects.forEach(d=>{const k=deptLabel(d)||L('غير محدد','Not set');byDept.set(k,(byDept.get(k)||0)+Number(d.qty))});
  if(s.count>0){const list=[...byDept].sort((a,b)=>b[1]-a[1]),colors=['#2461a3','#4aa55a','#e79a2f','#c53a3c','#7b5ea7','#2a9d9b'];
   room(Math.max(58,22+list.length*7));bar(L('إجمالي العيوب حسب القسم','Total defects by department'));
-  const top=y;cell(L('القسم','Department'),8,70,y+5,3);cell(L('العدد','Total'),78,28,y+5,3);cell(L('النسبة','Percentage'),106,30,y+5,3);y+=8;
-  list.forEach(([k,n],i)=>{box(X(10,4),y+1.5,4,4,colors[i%6]);text(k,X(17),y+5,3.2,INK,null,58);cell(n,78,28,y+5,3.2);cell((n*100/s.count).toFixed(1)+'%',106,30,y+5,3.2);y+=7});
+  const top=y;cell(L('القسم','Department'),8,70,y+5,3);cell(L('العدد','Total'),78,28,y+5,3);cell(L('من الفحص','Of checked'),106,30,y+5,3);y+=8;
+  list.forEach(([k,n],i)=>{box(X(10,4),y+1.5,4,4,colors[i%6]);text(k,X(17),y+5,3.2,INK,null,58);cell(n,78,28,y+5,3.2);cell(s.total>0?(n*100/s.total).toFixed(1)+'%':'—',106,30,y+5,3.2);y+=7});
   const cx=X(170),cy=top+22;let a=-Math.PI/2;list.forEach(([k,n],i)=>{const b=a+n/s.count*Math.PI*2;g.beginPath();g.arc(cx,cy,22,a,b);g.arc(cx,cy,12,b,a,true);g.fillStyle=colors[i%6];g.fill();a=b});
   text(s.count,cx,cy+1,7,INK,'center');text(L('عيوب','Defects'),cx,cy+6,3,INK,'center');
   y=Math.max(y,top+46)+4}
